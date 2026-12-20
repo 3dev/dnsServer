@@ -1,0 +1,8 @@
+dns_addr: ":5354"
+http_addr: ":8484"
+data_file: "./data/records.json"
+upstream_enabled: true
+upstream_addr: "1.1.1.1:53"
+default_ttl: 300
+log_level: "info"
+log_format: "text"

@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const saved = localStorage.getItem('color-scheme');
+      if (saved === 'light' || saved === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch {}
+  </script>
+  <title>Local DNS Manager</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">DNS</span>
+        <div>
+          <h1>Local DNS Manager</h1>
+          <p id="server-status" class="status-line">Connecting to DNS server…</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" id="theme-toggle-btn" class="btn btn-secondary theme-toggle">
+          <span class="theme-to-dark">
+            <span aria-hidden="true">☾</span> Dark<span class="visually-hidden"> — switch to dark theme</span>
+          </span>
+          <span class="theme-to-light">
+            <span aria-hidden="true">☀</span> Light<span class="visually-hidden"> — switch to light theme</span>
+          </span>
+        </button>
+        <button type="button" id="open-upstream-btn" class="btn btn-secondary">Upstream Settings</button>
+        <button type="button" id="add-domain-btn" class="btn btn-primary">+ Add Domain</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="panel lookup-panel" aria-labelledby="lookup-heading">
+      <h2 id="lookup-heading">Test DNS Lookup</h2>
+      <form id="lookup-form" class="lookup-form" novalidate>
+        <div class="field lookup-name">
+          <label for="lookup-name">Domain Name</label>
+          <span id="lookup-name-hint" class="hint">Example: dl.example.com or example.com</span>
+          <input
+            type="text"
+            id="lookup-name"
+            name="name"
+            required
+            placeholder="dl.example.com"
+            aria-describedby="lookup-name-hint"
+            data-error="lookup-name-error"
+          >
+          <div id="lookup-name-error" class="error-msg">
+            <span role="img" aria-label="Error">!</span> Enter a domain name to query.
+          </div>
+        </div>
+        <div class="field lookup-type">
+          <label for="lookup-type">Record Type</label>
+          <span class="hint">Query RR type</span>
+          <select id="lookup-type" name="type">
+            <option value="A">A</option>
+            <option value="AAAA">AAAA</option>
+            <option value="CNAME">CNAME</option>
+            <option value="TXT">TXT</option>
+            <option value="MX">MX</option>
+            <option value="NS">NS</option>
+            <option value="SRV">SRV</option>
+            <option value="PTR">PTR</option>
+            <option value="ANY">ANY</option>
+          </select>
+        </div>
+        <div class="lookup-submit">
+          <button type="submit" class="btn btn-secondary">Query</button>
+        </div>
+      </form>
+      <div id="lookup-result" class="lookup-result" hidden>
+        <div class="lookup-meta">
+          <span id="lookup-badge" class="badge"></span>
+          <code id="lookup-dig" class="dig-cmd"></code>
+          <button type="button" id="copy-dig-btn" class="btn btn-ghost btn-sm">Copy dig</button>
+        </div>
+        <ul id="lookup-answers" class="answer-list"></ul>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="domains-table-caption">
+      <div class="toolbar">
+        <h2 id="domains-table-caption">Configured Domains</h2>
+        <div class="search-wrap">
+          <label for="search-input" class="visually-hidden">Filter domains</label>
+          <input type="search" id="search-input" placeholder="Filter by domain, type, or value…">
+        </div>
+      </div>
+
+      <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
+
+      <div tabindex="0" role="region" aria-labelledby="domains-table-caption" class="table-wrapper">
+        <table class="domains-table">
+          <thead>
+            <tr>
+              <th>Domain</th>
+              <th>Records</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="domains-tbody"></tbody>
+        </table>
+      </div>
+      <p id="empty-state" class="empty-state" hidden>
+        No domains configured yet. Click <strong>+ Add Domain</strong> to create your first DNS entry.
+      </p>
+    </section>
+  </main>
+
+  <dialog id="domain-dialog" closedby="none" aria-labelledby="domain-dialog-title">
+    <form id="domain-form" novalidate>
+      <div class="dialog-header">
+        <h1 id="domain-dialog-title">Add Domain</h1>
+        <button type="button" id="domain-close-btn" class="btn btn-ghost btn-sm" aria-label="Close dialog">Close</button>
+      </div>
+
+      <div id="domain-form-error" class="form-error-banner" role="alert" hidden></div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="domain-name">Domain Name</label>
+          <span id="domain-name-hint" class="hint">Root domain / zone name (e.g. example.com, corp.local)</span>
+          <input
+            type="text"
+            id="domain-name"
+            name="name"
+            required
+            autofocus
+            pattern="[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?(\.[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)*\.?"
+            placeholder="example.com"
+            aria-describedby="domain-name-hint"
+            data-error="domain-name-error"
+          >
+          <div id="domain-name-error" class="error-msg">
+            <span role="img" aria-label="Error">!</span> Enter a valid root domain name without wildcards (use Host "*" on a record instead).
+          </div>
+        </div>
+
+        <div class="field checkbox-field">
+          <label class="checkbox-label">
+            <input type="checkbox" id="domain-enabled" checked>
+            <span>Enabled (serve DNS queries immediately)</span>
+          </label>
+        </div>
+
+        <div class="field">
+          <label for="domain-notes">Notes (optional)</label>
+          <span id="domain-notes-hint" class="hint">Short description to remember what this entry is for</span>
+          <input type="text" id="domain-notes" placeholder="Local reverse proxy" aria-describedby="domain-notes-hint">
+        </div>
+      </div>
+
+      <div class="records-section">
+        <div class="records-header">
+          <h2>DNS Records</h2>
+          <button type="button" id="add-record-btn" class="btn btn-secondary btn-sm">+ Add Record</button>
+        </div>
+        <p class="hint">Leave Host blank or "@" for the root domain (example.com). Use "dl" for dl.example.com, "a.b" for a.b.example.com, or "*" for *.example.com. CNAME cannot share a host with other records.</p>
+        <div id="records-list" class="records-list"></div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" id="domain-cancel-btn" class="btn btn-secondary">Cancel</button>
+        <button type="submit" id="domain-save-btn" class="btn btn-primary">Save Domain</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="delete-dialog" aria-labelledby="delete-dialog-title">
+    <h1 id="delete-dialog-title">Delete domain?</h1>
+    <p id="delete-dialog-body" class="dialog-body"></p>
+    <form method="dialog" class="dialog-footer">
+      <button value="cancel" class="btn btn-secondary" autofocus>Cancel</button>
+      <button value="delete" class="btn btn-danger">Delete</button>
+    </form>
+  </dialog>
+
+  <dialog id="upstream-dialog" aria-labelledby="upstream-dialog-title">
+    <form id="upstream-form" novalidate>
+      <div class="dialog-header">
+        <h1 id="upstream-dialog-title">Upstream DNS Forwarding</h1>
+        <button type="button" id="upstream-close-btn" class="btn btn-ghost btn-sm" aria-label="Close dialog">Close</button>
+      </div>
+
+      <div id="upstream-form-error" class="form-error-banner" role="alert" hidden></div>
+
+      <div class="form-grid">
+        <div class="field checkbox-field">
+          <label class="checkbox-label">
+            <input type="checkbox" id="upstream-enabled">
+            <span>Forward unknown domains to upstream DNS</span>
+          </label>
+          <span class="hint">When disabled, unknown domains return NXDOMAIN (authoritative-only mode).</span>
+        </div>
+
+        <div class="field">
+          <label for="upstream-address">Upstream Address (host:port)</label>
+          <span id="upstream-address-hint" class="hint">Format: 1.1.1.1:53 or 8.8.8.8:53</span>
+          <input
+            type="text"
+            id="upstream-address"
+            autofocus
+            placeholder="1.1.1.1:53"
+            aria-describedby="upstream-address-hint"
+            data-error="upstream-address-error"
+          >
+          <div id="upstream-address-error" class="error-msg">
+            <span role="img" aria-label="Error">!</span> Enter a valid host:port address when forwarding is enabled.
+          </div>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" id="upstream-cancel-btn" class="btn btn-secondary">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Settings</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="aria-announcer" class="visually-hidden" aria-live="polite"></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>
